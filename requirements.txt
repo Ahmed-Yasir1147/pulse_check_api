@@ -1,0 +1,6 @@
+langgraph
+langchain-openai
+pydantic>=2.7,<3
+httpx
+PyYAML
+python-dotenv
