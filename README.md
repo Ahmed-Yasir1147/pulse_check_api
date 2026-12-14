@@ -73,4 +73,6 @@ python -m src.main
 ## Deployment
 
 Deployed on Streamlit
-[Access PulseCheckAPI](https://to_be_added)
+[Access PulseCheckAPI](https://pulsecheckapi-gu8x2izpfekfxzyqwkrjhd.streamlit.app/)
+
+*The app currently uses free GEMINI API so it can stop giving response when quote exceeds.*
