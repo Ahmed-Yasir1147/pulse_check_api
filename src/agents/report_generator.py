@@ -218,5 +218,4 @@ def generate_report(state: AgentState) -> str:
 
 def report_generator_node(state: AgentState) -> dict[str, str]:
     """LangGraph node that stores the Markdown report in the parent state."""
-    print(state)
     return {"report_markdown": generate_report(state)}

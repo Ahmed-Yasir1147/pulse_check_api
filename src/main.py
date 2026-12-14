@@ -1,22 +1,37 @@
 """Run the API tester graph from a terminal."""
 
 import asyncio
+import io
 import json
 from uuid import uuid4
 
 from langgraph.types import Command
 
 from src.orchestration import graph
+from src.parsers.openapi_parser import parse_openapi_file
 
 
 def _read_prompt() -> tuple[str | dict | list, str] | None:
-    prompt = input("Describe the API (or paste JSON; 'q' to quit): ").strip()
+    prompt = input("Describe the API, paste JSON, or enter 'openapi: <file path>'; 'q' to quit: ").strip()
     if not prompt or prompt.lower() in {"q", "quit", "exit"}:
         return None
+    if prompt.lower().startswith("openapi:"):
+        file_path = prompt.split(":", 1)[1].strip()
+        try:
+            return json.loads(parse_openapi_file(file_path)), "openapi"
+        except (OSError, ValueError) as error:
+            print(f"Could not read OpenAPI file: {error}")
+            return None
     try:
         value = json.loads(prompt)
     except json.JSONDecodeError:
         return prompt, "text"
+    if isinstance(value, dict) and ("openapi" in value or "swagger" in value):
+        try:
+            return json.loads(parse_openapi_file(io.BytesIO(prompt.encode("utf-8")))), "openapi"
+        except ValueError as error:
+            print(f"Could not parse OpenAPI input: {error}")
+            return None
     if isinstance(value, (dict, list)):
         return value, "json"
     return prompt, "text"

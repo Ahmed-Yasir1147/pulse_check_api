@@ -35,6 +35,11 @@ If path is not specified in healthcheck, u can assume its just "/"
 Don't create paths from assumptions about given data
 """
 
+OPENAPI_CLARIFICATION_PROMPT = """Use the parsed OpenAPI intake as the source of truth and apply the user's clarification.
+Only fill missing base URL, path-parameter sample values, or query-parameter examples that the user
+provides. Preserve all existing values, endpoint order, IDs, methods, and paths exactly. Do not
+invent sample values. Return the complete intake object."""
+
 PLAN_PROMPT = f"""Make a test plan from the validated API intake. Keep every endpoint's ID, method, and path.
 Create 1-{CONFIG['execution']['max_test_cases_per_endpoint']} executable cases per endpoint with request inputs and expected response statuses/details.
 The validated intake is the source of truth for endpoint identity and routing. For every endpoint,
@@ -94,6 +99,47 @@ def _input_text(raw_input: str | dict[str, Any] | list[Any], answers: list[str])
         text += "\nUser clarifications:\n" + "\n".join(answers)
     return text
 
+
+def _merge_openapi_clarification(
+    source: ApiIntakeDraft, clarified: ApiIntakeDraft
+) -> ApiIntakeDraft:
+    """Apply user-supplied examples while retaining parsed OpenAPI fields."""
+    if len(source.endpoints) != len(clarified.endpoints):
+        return source
+    clarified_by_id = {endpoint.endpoint_id: endpoint for endpoint in clarified.endpoints}
+    if all(endpoint.endpoint_id in clarified_by_id for endpoint in source.endpoints):
+        clarified_endpoints = [clarified_by_id[item.endpoint_id] for item in source.endpoints]
+    else:
+        clarified_endpoints = clarified.endpoints
+
+    endpoints = [
+        item.model_copy(update={
+            "path_parameter_values": {
+                **answer.path_parameter_values,
+                **item.path_parameter_values,
+            },
+            "query_parameter_examples": {
+                **answer.query_parameter_examples,
+                **item.query_parameter_examples,
+            },
+        })
+        for item, answer in zip(source.endpoints, clarified_endpoints)
+    ]
+    base_url = source.base_url
+    if not base_url:
+        base_url = clarified.base_url
+    else:
+        try:
+            validate_base_url(base_url)
+        except ValueError:
+            base_url = clarified.base_url or base_url
+    return source.model_copy(update={
+        "base_url": base_url,
+        "api_purpose": source.api_purpose or clarified.api_purpose,
+        "endpoints": endpoints,
+    })
+
+
 # Model would automatically change base url, endpoints while creating API plan
 def _restore_intake_fields(plan: ApiPlan, intake: ApiIntakeDraft) -> ApiPlan:
     """Keep endpoint identity and routing from the validated intake, not the model."""
@@ -135,28 +181,45 @@ async def planner_node(state: AgentState) -> dict[str, Any]:
             "clarification_questions": ["Describe the API or provide its custom JSON details."],
             "plan": None,
         }
-    if _is_openapi(raw_input, state.get("input_format")):
-        return _error(
-            "OpenAPI input is not supported yet; provide natural language or custom JSON.",
-            status="unsupported_input",
-        )
     if not isinstance(raw_input, (str, dict, list)):
         return _error("Input must be text, a JSON object, or a JSON array.")
 
-    try:
-        model = get_gemini_model()
-        intake_output = await model.with_structured_output(ApiIntakeDraft).ainvoke([
-            SystemMessage(content=INTAKE_PROMPT),
-            HumanMessage(content=_input_text(raw_input, state.get("user_answers", []))),
-        ])
-        intake = ApiIntakeDraft.model_validate(intake_output)
-    except Exception as error:
-        return _error(f"Could not extract API details: {type(error).__name__}: {error}")
+    answers = state.get("user_answers", [])
+    if state.get("input_format") == "openapi":
+        try:
+            intake = ApiIntakeDraft.model_validate(raw_input)
+            model = get_gemini_model()
+            if answers:
+                clarified_output = await model.with_structured_output(ApiIntakeDraft).ainvoke([
+                    SystemMessage(content=OPENAPI_CLARIFICATION_PROMPT),
+                    HumanMessage(content=json.dumps({
+                        "parsed_openapi_intake": intake.model_dump(mode="json"),
+                        "user_clarification": answers,
+                    }, ensure_ascii=False)),
+                ])
+                clarified = ApiIntakeDraft.model_validate(clarified_output)
+                intake = _merge_openapi_clarification(intake, clarified)
+        except Exception as error:
+            return _error(f"Could not read OpenAPI details: {type(error).__name__}: {error}")
+    else:
+        if _is_openapi(raw_input, state.get("input_format")):
+            return _error(
+                "Upload an OpenAPI or Swagger document as a file to parse it.",
+                status="unsupported_input",
+            )
+        try:
+            model = get_gemini_model()
+            intake_output = await model.with_structured_output(ApiIntakeDraft).ainvoke([
+                SystemMessage(content=INTAKE_PROMPT),
+                HumanMessage(content=_input_text(raw_input, answers)),
+            ])
+            intake = ApiIntakeDraft.model_validate(intake_output)
+        except Exception as error:
+            return _error(f"Could not extract API details: {type(error).__name__}: {error}")
 
     intake = apply_health_check_defaults(
         intake, _input_text(raw_input, state.get("user_answers", []))
     )
-    print("Intake draft before validation:", intake.model_dump(mode="json"))
     intake_issues = validate_intake_draft(intake)
     blockers = [issue for issue in intake_issues if issue.blocking]
     if blockers:

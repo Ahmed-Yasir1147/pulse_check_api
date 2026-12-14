@@ -18,21 +18,30 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.orchestration import graph
+from src.parsers.openapi_parser import parse_openapi_file
 
-st.set_page_config(page_title="API Tester", layout="centered")
+st.set_page_config(page_title="Pulse Check API", layout="centered")
 
 
-def _parse_input(text: str, uploaded_json) -> tuple[str | dict | list, str]:
-    if uploaded_json is not None:
-        value = json.loads(uploaded_json.getvalue())
+def _parse_input(text: str, uploaded_file) -> tuple[str | dict | list, str]:
+    if uploaded_file is not None:
+        if Path(uploaded_file.name).suffix.lower() in {".yaml", ".yml"}:
+            return json.loads(parse_openapi_file(uploaded_file)), "openapi"
+        value = json.loads(uploaded_file.getvalue())
+        if isinstance(value, dict) and ("openapi" in value or "swagger" in value):
+            return json.loads(parse_openapi_file(uploaded_file)), "openapi"
         if not isinstance(value, (dict, list)):
             raise ValueError("The JSON file must contain an object or array.")
         return value, "json"
 
+    if re.search(r"(?m)^\s*(?:openapi|swagger)\s*:", text):
+        return json.loads(parse_openapi_file(io.StringIO(text))), "openapi"
     try:
         value = json.loads(text)
     except json.JSONDecodeError:
         return text, "text"
+    if isinstance(value, dict) and ("openapi" in value or "swagger" in value):
+        return json.loads(parse_openapi_file(io.BytesIO(text.encode("utf-8")))), "openapi"
     return (value, "json") if isinstance(value, (dict, list)) else (text, "text")
 
 
@@ -227,9 +236,9 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown('<div class="eyebrow">API TESTER</div>', unsafe_allow_html=True)
-st.title("Test your API")
-st.write("Provide the API details, then review each request and its result.")
+st.markdown('<div class="eyebrow">API Tester</div>', unsafe_allow_html=True)
+st.title("Pulse Check API")
+st.write("Check your API endpoints and review how each one responds.")
 st.markdown("""
 <div class="input-guide">
   <strong>Requirements</strong>
@@ -254,16 +263,16 @@ with st.form(f"api_input_{st.session_state.run_id}", border=False):
         height=180,
         disabled=is_running,
     )
-    with st.expander("Upload custom JSON instead"):
-        api_json = st.file_uploader(
-            "JSON file",
-            type=["json"],
-            key=f"api_json_{st.session_state.run_id}",
+    with st.expander("Upload custom JSON or OpenAPI instead"):
+        api_file = st.file_uploader(
+            "JSON, YAML, or YML file",
+            type=["json", "yaml", "yml"],
+            key=f"api_file_{st.session_state.run_id}",
             disabled=is_running,
         )
-        st.caption("The uploaded file takes priority over the text above.")
-    if api_json is not None:
-        st.caption(f"Using uploaded file: {api_json.name}")
+        st.caption("OpenAPI/Swagger documents are parsed before planning. Uploaded files take priority over text.")
+    if api_file is not None:
+        st.caption(f"Using uploaded file: {api_file.name}")
     input_submitted = st.form_submit_button(
         "Run again" if st.session_state.phase == "complete" else "Run API tests",
         type="primary",
@@ -271,12 +280,12 @@ with st.form(f"api_input_{st.session_state.run_id}", border=False):
     )
 
 if input_submitted and st.session_state.phase != "running":
-    if not api_text.strip() and api_json is None:
-        st.warning("Enter API details or upload a JSON file.")
+    if not api_text.strip() and api_file is None:
+        st.warning("Enter API details or upload a JSON, YAML, or YML file.")
     else:
         try:
-            raw_input, input_format = _parse_input(api_text.strip(), api_json)
-        except ValueError as error:
+            raw_input, input_format = _parse_input(api_text.strip(), api_file)
+        except (ValueError, OSError) as error:
             st.error(f"Could not read the input: {error}")
         else:
             st.session_state.saved_api_text = api_text
