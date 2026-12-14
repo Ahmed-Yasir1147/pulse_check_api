@@ -1,8 +1,13 @@
+llm:
+  model: gemini-3.5-flash-lite
+
+planning:
+  max_plan_attempts: 2
+
 execution:
   max_attempts_per_test: 3
   max_test_cases_per_endpoint: 3
 
 http:
   timeout_seconds: 20
-  max_response_bytes: 1048576
   follow_redirects: false

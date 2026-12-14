@@ -1,25 +1,76 @@
-# API Testing Agent
+# Pulse Check API
 
-A LangGraph-based API testing agent. This repository contains the initial project scaffold; agent behavior and graph wiring are the next implementation steps.
+Pulse Check API is an end-to-end API testing tool. It takes API details either via text or as swagger JSON, creates suitable test cases, runs & gives a detailed report.
 
-## Project layout
+## Tech stack
 
-- `src/agents/`: planner, HTTP executor, and evaluator components.
-- `src/orchestration.py`: LangGraph workflow and routing.
-- `src/openapi_parser.py`: Swagger/OpenAPI document parsing into the shared API schema.
-- `src/schemas.py` and `src/state.py`: shared data contracts and graph state.
-- `src/utils/validator.py`: deterministic input and executor-response validation.
-- `src/utils/result_checker.py`: deterministic per-test assertions, including accepted status codes and ranges.
-- `src/utils/helper.py`: small generic shared helpers as they become necessary.
+- **Python** for application logic
+- **LangGraph** as Agentic AI framework
+- **Google Gemini** (Free Tier)
+- **Streamlit** for frontend
+- **HTTPX** for asynchronous API requests
+- **Pydantic** for intake, plan, and result contracts
+- **PyYAML** for parsing Swagger/OpenAPI JSON and YAML documents
+- **ReportLab** for creating downloadable PDF reports
 
-Natural-language API descriptions will be sent to the planner. Swagger/OpenAPI documents will be parsed and normalized before planning.
+## Architecture
 
-## Setup
+```mermaid
+flowchart TD
+    U[User input] -->|Natural language or custom JSON| P[Planner]
+    U -->|Swagger/OpenAPI JSON or YAML| O[OpenAPI parser]
+    O -->|Normalized intake| P
 
-1. Create and activate a Python virtual environment.
-2. Install dependencies with `pip install -r requirements.txt`.
-3. Copy `.env.example` to `.env` and set the model credentials and configuration required by the implementation.
+    P --> V[Deterministic intake validation]
+    V -->|Required detail missing| I[Clarification interrupt]
+    I -->|User response| P
+    V -->|Valid intake| PLAN[Structured test plan]
 
-Configuration defaults are in `config.yaml`. Keep secrets in `.env`; do not commit that file.
+    PLAN --> E
+    subgraph EE[Executor / Evaluator subgraph]
+        E[Executor sends one test case] --> C{Expected status received?}
+        C -->|Yes| R[Record attempt and continue]
+        C -->|No| EV[Evaluator reviews request and response]
+        EV -->|Safe, evidence-based retry| E
+        EV -->|Stop, unsafe, or attempt limit reached| R
+        R -->|More test cases| E
+    end
 
-The application entry point will be `python -m src.main` once the graph and agents are implemented.
+    R -->|All test cases complete| G[Report generator]
+    P -->|Planning error| G
+    EE -->|Execution error| G
+    G --> M[Markdown report]
+    M --> UI[Streamlit result and PDF download]
+```
+
+### Main components
+
+- **Planner** extracts API details, checks the required base URL and at least one runnable endpoint, asks for missing information, and creates up to three test cases per endpoint.
+- **Executor** runs one case at a time, records each request and response, and checks the response status code deterministically.
+- **Evaluator** reviews unexpected results and can recommend a corrected request when the evidence supports a system-side mistake. Retries follow each case's replay policy and are limited to three attempts by default.
+- **Report generator** combines the plan, recorded attempts, and interpretations into Markdown. Streamlit also offers that report as a PDF download.
+- **Validators** handle deterministic base URL, intake, plan, and status checks.
+- **Parser** for parsing the OpenAPI Swagger input.
+
+The attempt limit, test-case limit, Gemini model, and HTTP settings are configured in `config.yaml`.
+
+## Run locally
+
+1. Install the required depdendencies specified in `requirements.txt`.
+2. Create `.env` file & add your GEMINI_API_KEY.
+3. Start the Streamlit UI:
+
+```bash
+streamlit run streamlit_app.py
+```
+
+To run the terminal interface instead:
+
+```bash
+python -m src.main
+```
+
+## Deployment
+
+Deployed on Streamlit
+[Access PulseCheckAPI](https://to_be_added)

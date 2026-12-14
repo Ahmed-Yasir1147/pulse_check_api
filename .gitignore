@@ -1,4 +1,10 @@
+# Local credentials and environment overrides
 .env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Local environments and Python-generated files
 .venv/
 venv/
 __pycache__/
@@ -6,6 +12,26 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
 build/
 dist/
 *.egg-info/
+
+# Local editor settings
+.vscode/
+.idea/
+*~
+*.swp
+*.swo
+
+# OS and generated output
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+*.bak

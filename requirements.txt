@@ -1,6 +1,8 @@
 langgraph
-langchain-openai
+langchain-google-genai
 pydantic>=2.7,<3
 httpx
 PyYAML
 python-dotenv
+streamlit>=1.37
+reportlab

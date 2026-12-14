@@ -17,7 +17,14 @@ def get_gemini_model() -> ChatGoogleGenerativeAI:
     load_dotenv()
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise RuntimeError("Set GEMINI_API_KEY in .env")
+        try:
+            import streamlit as st
+
+            api_key = st.secrets.get("GEMINI_API_KEY")
+        except Exception:
+            api_key = None
+    if not api_key:
+        raise RuntimeError("Set GEMINI_API_KEY in .env or Streamlit secrets")
     return ChatGoogleGenerativeAI(
         model=CONFIG["llm"]["model"],
         api_key=api_key,
