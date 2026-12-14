@@ -78,10 +78,7 @@ async def evaluator_node(state: ExecutorState) -> dict[str, Any]:
         ])
         decision = EvaluatorDecision.model_validate(result)
     except Exception as error:
-        decision = EvaluatorDecision(
-            decision="stop",
-            reason=f"Evaluator failed ({type(error).__name__}); retry was not approved.",
-        )
+        return _error(f"Evaluator failed: {type(error).__name__}: {error}")
 
     problem = validate_evaluator_decision(decision, attempts[-1].request)
     if problem:

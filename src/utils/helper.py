@@ -15,13 +15,12 @@ from src.utils.validator import validate_base_url
 
 def get_gemini_model() -> ChatGoogleGenerativeAI:
     load_dotenv()
-    api_key = os.getenv("GOOGLE_API_KEY")
+    api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise RuntimeError("Set GOOGLE_API_KEY in .env")
+        raise RuntimeError("Set GEMINI_API_KEY in .env")
     return ChatGoogleGenerativeAI(
         model=CONFIG["llm"]["model"],
         api_key=api_key,
-        temperature=CONFIG["llm"]["temperature"],
     )
 
 

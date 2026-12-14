@@ -14,6 +14,7 @@ class AgentState(TypedDict, total=False):
     optional_clarification_offered: bool
     planner_status: Literal["needs_clarification", "plan_ready", "unsupported_input", "planning_error"]
     planner_error: str | None
+    workflow_error: str | None
     plan: dict[str, Any] | None
     test_case_results: Annotated[list[dict[str, Any]], add]
     report_markdown: str
@@ -24,6 +25,7 @@ class ExecutorState(TypedDict, total=False):
     # These keys form the subgraph's interface with AgentState.
     plan: dict[str, Any] | None
     test_case_results: Annotated[list[dict[str, Any]], add]
+    workflow_error: str | None
     # These keys are internal to the Executor/Evaluator subgraph.
     executor_status: Literal[
         "case_passed", "needs_evaluation", "case_failed", "complete", "execution_error"

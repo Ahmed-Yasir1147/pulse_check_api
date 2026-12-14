@@ -46,11 +46,46 @@ def _case_status(result: TestCaseResult | None) -> str:
     return result.outcome.capitalize()
 
 
+def _error_section(state: AgentState) -> list[str]:
+    error = state.get("workflow_error") or state.get("planner_error")
+    return ["", "## Error", "", str(error)] if error else []
+
+
 def generate_report(state: AgentState) -> str:
     """Format a validated plan and its available results as Markdown."""
     raw_plan = state.get("plan")
     if not raw_plan:
-        return "# API Test Report\n\nNo API plan is available."
+        lines = [
+            "# API Test Report",
+            "",
+            "## Overview",
+            "",
+            "- **Execution:** Not started",
+        ]
+        intake = state.get("intake_draft") or {}
+        if intake:
+            lines.extend([
+                f"- **Base URL:** `{intake.get('base_url') or 'Not provided'}`",
+                f"- **API purpose:** {intake.get('api_purpose') or 'Not available'}",
+                f"- **Endpoints identified:** {len(intake.get('endpoints', []))}",
+            ])
+            if intake.get("endpoints"):
+                lines.extend(["", "## Endpoints identified", ""])
+                for endpoint in intake["endpoints"]:
+                    method = endpoint.get("method") or "Method unknown"
+                    path = endpoint.get("path") or "Path unknown"
+                    lines.append(f"- **{method}** `{path}`")
+        lines.extend(_error_section(state))
+        if state.get("validation_issues"):
+            lines.extend(["", "## Input notes", ""])
+            for issue in state["validation_issues"]:
+                if isinstance(issue, dict):
+                    lines.append(f"- {issue.get('message', issue)}")
+                else:
+                    lines.append(f"- {issue}")
+        if not state.get("workflow_error") and not state.get("planner_error"):
+            lines.extend(["", "No API plan is available."])
+        return "\n".join(lines).rstrip() + "\n"
 
     try:
         plan = ApiPlan.model_validate(raw_plan)
@@ -73,6 +108,11 @@ def generate_report(state: AgentState) -> str:
     for endpoint, case in test_cases:
         result = result_by_case.get((endpoint.endpoint_id, case.test_case_id))
         counts[result.outcome if result else "not_run"] += 1
+    execution_status = (
+        "Stopped with an error" if state.get("workflow_error")
+        else "Complete" if counts["not_run"] == 0
+        else "Incomplete"
+    )
 
     lines = [
         "# API Test Report",
@@ -87,8 +127,10 @@ def generate_report(state: AgentState) -> str:
         f"- **Failed:** {counts['failed']}",
         f"- **Not run:** {counts['not_run']}",
         f"- **Attempts:** {sum(len(result.attempts) for result in results)}",
-        f"- **Execution:** {'Complete' if counts['not_run'] == 0 else 'Incomplete'}",
+        f"- **Execution:** {execution_status}",
     ]
+
+    lines.extend(_error_section(state))
 
     if plan.assumptions:
         lines.extend(["", "### Plan assumptions", ""])
@@ -103,13 +145,12 @@ def generate_report(state: AgentState) -> str:
                 lines.append(f"- {issue}")
 
     lines.extend(["", "## Endpoint details"])
-    for endpoint in plan.endpoints:
+    for endpoint_index, endpoint in enumerate(plan.endpoints, 1):
+        endpoint_label = endpoint.name or f"Endpoint {endpoint_index}"
         lines.extend([
             "",
-            f"### {endpoint.method} `{endpoint.path}` - {endpoint.name or endpoint.endpoint_id}",
+            f"### {endpoint.method} `{endpoint.path}` - {endpoint_label}",
         ])
-        if endpoint.description:
-            lines.extend(["", endpoint.description])
         if endpoint.auth_required is not None:
             auth = "required" if endpoint.auth_required else "not required"
             if endpoint.auth_method:
@@ -120,24 +161,28 @@ def generate_report(state: AgentState) -> str:
             result = result_by_case.get((endpoint.endpoint_id, case.test_case_id))
             lines.extend([
                 "",
-                f"#### {case.test_case_id} - {_case_status(result)}",
+                f"#### {_case_status(result)}",
                 "",
-                f"**Purpose:** {case.purpose}",
-                f"**Expected status:** {_expected_status(case)}",
-                f"**Replay policy:** {case.replay_constraints.replay_policy} - {case.replay_constraints.reason}",
+            ])
+            if endpoint.description:
+                lines.append(f"- **Description:** {endpoint.description}")
+            lines.extend([
+                f"- **Purpose:** {case.purpose}",
+                f"- **Expected status:** {_expected_status(case)}",
+                f"- **Replay policy:** {case.replay_constraints.replay_policy} - {case.replay_constraints.reason}",
                 "",
-                "**Planned request input:**",
+                "- **Planned request input:**",
                 _json_block(_request_details(case.request)),
             ])
             if case.expected_response.body_expectations:
                 lines.append(
-                    "**Expected body:** "
+                    "- **Expected body:** "
                     + "; ".join(case.expected_response.body_expectations)
                 )
             if case.expected_response.notes:
-                lines.append(f"**Expected response notes:** {case.expected_response.notes}")
+                lines.append(f"- **Expected response notes:** {case.expected_response.notes}")
             if case.assumptions:
-                lines.append("**Assumptions:** " + "; ".join(case.assumptions))
+                lines.append("- **Assumptions:** " + "; ".join(case.assumptions))
 
             if not result:
                 lines.extend(["", "No execution result was recorded."])
@@ -155,14 +200,15 @@ def generate_report(state: AgentState) -> str:
                     "**Response output:**",
                     _json_block(attempt.response.model_dump(mode="json")),
                     "",
-                    f"**Expected status matched:** {'Yes' if attempt.status_matched else 'No'}",
+                    f"- **Expected status matched:** {'Yes' if attempt.status_matched else 'No'}",
                 ])
                 if attempt.evaluator_decision:
-                    lines.append(f"**Evaluator decision:** {attempt.evaluator_decision}")
+                    lines.append(f"- **Evaluator decision:** {attempt.evaluator_decision}")
                 if attempt.evaluator_reason:
-                    lines.append(f"**Evaluator reason:** {attempt.evaluator_reason}")
+                    lines.append(f"- **Evaluator reason:** {attempt.evaluator_reason}")
                 if attempt.evaluator_request:
                     lines.extend([
+                        "",
                         "**Evaluator-proposed request:**",
                         _json_block(_request_details(attempt.evaluator_request)),
                     ])
@@ -172,4 +218,5 @@ def generate_report(state: AgentState) -> str:
 
 def report_generator_node(state: AgentState) -> dict[str, str]:
     """LangGraph node that stores the Markdown report in the parent state."""
+    print(state)
     return {"report_markdown": generate_report(state)}

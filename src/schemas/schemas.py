@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.config import CONFIG
 
@@ -148,9 +148,17 @@ class EndpointPlan(BaseModel):
         max_length=CONFIG["execution"]["max_test_cases_per_endpoint"],
     )
 
-
 class ApiPlan(BaseModel):
     base_url: str
-    api_purpose: str
+    api_purpose: str = "No purpose specified"
     endpoints: list[EndpointPlan] = Field(min_length=1)
     assumptions: list[str] = Field(default_factory=list)
+
+    @field_validator("api_purpose", mode="before")
+    @classmethod
+    def default_missing_purpose(cls, value: Any) -> Any:
+        if value is None:
+            return "No purpose specified"
+        if isinstance(value, str):
+            return value.strip() or "No purpose specified"
+        return value
